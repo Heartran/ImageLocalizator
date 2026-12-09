@@ -93,6 +93,7 @@
         <form class="toolbar" id="searchForm">
           <input type="search" id="searchInput" placeholder="Cerca un luogo oppure «45.4642, 9.1900»" aria-label="Cerca un luogo o coordinate" />
           <button type="submit">Vai</button>
+          <select id="sceneMode" aria-label="Tipo di scena 3D" hidden></select>
         </form>
         <div class="map-container" id="mapContainer">
           <div id="map"></div>
@@ -111,7 +112,7 @@
           <button type="button" id="rotateRight">Ruota &rarr;</button>
           <button type="button" id="resetView">Vista iniziale</button>
         </div>
-        <div class="notice">Dopo aver cliccato sulla foto, clicca qui lo stesso punto. I segnaposto si possono trascinare.</div>
+        <div class="notice">Dopo aver cliccato sulla foto, clicca qui lo stesso punto. Sulla mappa piatta i segnaposto si possono trascinare; altrove usa «Riposiziona».</div>
         <details class="model-panel">
           <summary>Modelli 3D personalizzati</summary>
           <p>Importa un file GLB/GLTF e posizionalo sulla scena: cliccando sul modello puoi prendere punti a quote reali (tetti, guglie, cornicioni).</p>

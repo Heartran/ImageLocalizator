@@ -28,13 +28,14 @@ function createApp() {
   app.use(express.static(path.join(__dirname, 'public')));
 
   /**
-   * Configurazione letta dal client all'avvio. Il token Cesium ion è per sua
-   * natura un token "pubblico" lato browser: limitane gli scope dal pannello ion.
+   * Configurazione letta dal client all'avvio. I token finiscono per forza nel
+   * browser: limitane scope e domini dai pannelli di Cesium ion e Google Cloud.
    */
   app.get('/api/config', (req, res) => {
     res.set('Cache-Control', 'no-store');
     res.json({
       cesiumIonToken: process.env.CESIUM_ION_TOKEN || null,
+      googleMapsApiKey: process.env.GOOGLE_MAPS_API_KEY || null,
       clientLog: CLIENT_LOG_ENABLED
     });
   });
@@ -74,8 +75,8 @@ function createApp() {
 if (require.main === module) {
   createApp().listen(PORT, () => {
     console.log(`Image Localizator in ascolto su http://localhost:${PORT}`);
-    if (!process.env.CESIUM_ION_TOKEN) {
-      console.log('CESIUM_ION_TOKEN non impostato: mappa OpenStreetMap senza terreno né edifici 3D.');
+    if (!process.env.CESIUM_ION_TOKEN && !process.env.GOOGLE_MAPS_API_KEY) {
+      console.log('Nessun token 3D impostato (vedi .env.example): mappa OpenStreetMap piatta, senza edifici.');
     }
   });
 }
