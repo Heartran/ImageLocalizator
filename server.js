@@ -1,125 +1,83 @@
+'use strict';
+
 const express = require('express');
-const multer = require('multer');
 const path = require('path');
-const cors = require('cors');
 const fs = require('fs');
-const util = require('util');
 
-const app = express();
-const PORT = process.env.PORT || 3000;
+// Carica .env se presente (funzione nativa di Node ≥ 20.12, nessuna dipendenza).
+const envFile = path.join(__dirname, '.env');
+if (fs.existsSync(envFile) && typeof process.loadEnvFile === 'function') {
+  try {
+    process.loadEnvFile(envFile);
+  } catch (error) {
+    console.warn(`Impossibile leggere .env: ${error.message}`);
+  }
+}
 
-// Configurazione CORS
-app.use(cors());
-app.use(express.json());
-app.use(express.static('public'));
+const PORT = Number(process.env.PORT) || 3000;
+const CLIENT_LOG_ENABLED = /^(1|true|yes)$/i.test(process.env.ENABLE_CLIENT_LOG || '');
+const CESIUM_BUILD_DIR = path.join(path.dirname(require.resolve('cesium/package.json')), 'Build', 'Cesium');
 
-// Configurazione multer per il salvataggio dei file
-const storage = multer.diskStorage({
-    destination: (req, file, cb) => {
-        const uploadDir = 'uploads/';
-        if (!fs.existsSync(uploadDir)) {
-            fs.mkdirSync(uploadDir, { recursive: true });
-        }
-        cb(null, uploadDir);
-    },
-    filename: (req, file, cb) => {
-        const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
-        cb(null, file.fieldname + '-' + uniqueSuffix + path.extname(file.originalname));
+function createApp() {
+  const app = express();
+  app.disable('x-powered-by');
+  app.use(express.json({ limit: '32kb' }));
+
+  // Cesium viene servito dalla copia installata con npm: niente CDN esterne.
+  app.use('/vendor/cesium', express.static(CESIUM_BUILD_DIR, { maxAge: '7d', immutable: true }));
+  app.use(express.static(path.join(__dirname, 'public')));
+
+  /**
+   * Configurazione letta dal client all'avvio. Il token Cesium ion è per sua
+   * natura un token "pubblico" lato browser: limitane gli scope dal pannello ion.
+   */
+  app.get('/api/config', (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.json({
+      cesiumIonToken: process.env.CESIUM_ION_TOKEN || null,
+      clientLog: CLIENT_LOG_ENABLED
+    });
+  });
+
+  /**
+   * Inoltro opzionale dei log del browser sulla console del server, utile per
+   * il debug da dispositivi senza DevTools. Spento di default.
+   */
+  app.post('/api/log', (req, res) => {
+    if (!CLIENT_LOG_ENABLED) {
+      return res.status(404).json({ success: false });
     }
-});
+    const body = req.body || {};
+    const level = ['error', 'warn', 'info'].includes(body.level) ? body.level : 'log';
+    // niente ritorni a capo o caratteri di controllo: evita righe di log contraffatte
+    const message = String(body.message ?? '')
+      .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+      .slice(0, 2000);
+    console[level](`[client][${new Date().toISOString()}][${level.toUpperCase()}] ${message}`);
+    res.json({ success: true });
+  });
 
-const upload = multer({ 
-    storage: storage,
-    limits: { fileSize: 20 * 1024 * 1024 }, // 20MB max
-    fileFilter: (req, file, cb) => {
-        const filetypes = /jpeg|jpg|png|webp/;
-        const extname = filetypes.test(path.extname(file.originalname).toLowerCase());
-        const mimetype = filetypes.test(file.mimetype);
+  app.use('/api', (req, res) => {
+    res.status(404).json({ error: 'Endpoint inesistente' });
+  });
 
-        if (extname && mimetype) {
-            return cb(null, true);
-        } else {
-            cb(new Error('Solo immagini sono consentite (jpeg, jpg, png, webp)'));
-        }
+  // eslint-disable-next-line no-unused-vars
+  app.use((error, req, res, next) => {
+    const status = error.status || error.statusCode || 500;
+    if (status >= 500) console.error(error);
+    res.status(status).json({ error: status >= 500 ? 'Errore interno' : error.message });
+  });
+
+  return app;
+}
+
+if (require.main === module) {
+  createApp().listen(PORT, () => {
+    console.log(`Image Localizator in ascolto su http://localhost:${PORT}`);
+    if (!process.env.CESIUM_ION_TOKEN) {
+      console.log('CESIUM_ION_TOKEN non impostato: mappa OpenStreetMap senza terreno né edifici 3D.');
     }
-});
+  });
+}
 
-// Endpoint per il caricamento dell'immagine
-app.post('/api/upload-image', upload.single('image'), (req, res) => {
-    try {
-        if (!req.file) {
-            return res.status(400).json({ error: 'Nessun file caricato' });
-        }
-        
-        const imageUrl = `${req.protocol}://${req.get('host')}/${req.file.path.replace(/\\/g, '/')}`;
-        
-        res.json({
-            success: true,
-            message: 'Immagine caricata con successo',
-            imageUrl: imageUrl,
-            filename: req.file.filename
-        });
-    } catch (error) {
-        console.error('Errore durante il caricamento:', error);
-        res.status(500).json({ error: 'Errore durante il caricamento del file' });
-    }
-});
-
-// Endpoint per il salvataggio delle coordinate
-app.post('/api/save-coordinates', (req, res) => {
-    try {
-        const { imageName, points } = req.body;
-        
-        if (!imageName || !points || !Array.isArray(points)) {
-            return res.status(400).json({ error: 'Dati non validi' });
-        }
-        
-        const dataDir = 'data/';
-        if (!fs.existsSync(dataDir)) {
-            fs.mkdirSync(dataDir, { recursive: true });
-        }
-        
-        const filename = `coordinates_${Date.now()}.json`;
-        const filePath = path.join(dataDir, filename);
-        
-        const data = {
-            imageName,
-            points,
-            timestamp: new Date().toISOString()
-        };
-        
-        fs.writeFileSync(filePath, JSON.stringify(data, null, 2));
-        
-        res.json({
-            success: true,
-            message: 'Coordinate salvate con successo',
-            filePath: filename
-        });
-    } catch (error) {
-        console.error('Errore durante il salvataggio delle coordinate:', error);
-        res.status(500).json({ error: 'Errore durante il salvataggio delle coordinate' });
-    }
-});
-
-app.post('/api/log', (req, res) => {
-    try {
-        const { level = 'info', message = '', details = null } = req.body || {};
-        const timestamp = new Date().toISOString();
-        const prefix = `[client][${timestamp}][${String(level).toUpperCase()}]`;
-        const logPayload = details !== null && typeof details !== 'undefined'
-            ? util.inspect(details, { depth: 3, colors: false })
-            : '';
-        const output = `${prefix} ${message} ${logPayload}`.trim();
-        const consoleLevel = ['error', 'warn', 'info'].includes(level) ? level : 'log';
-        console[consoleLevel](output);
-        res.json({ success: true });
-    } catch (error) {
-        console.error('Errore durante la registrazione del log client:', error);
-        res.status(500).json({ success: false });
-    }
-});
-
-// Avvia il server
-app.listen(PORT, () => {
-    console.log(`Server in esecuzione su http://localhost:${PORT}`);
-});
+module.exports = { createApp };
