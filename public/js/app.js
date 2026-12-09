@@ -44,6 +44,7 @@
     models: new Map(),
     nextModelId: 1,
     compare: false,
+    focalSource: 'default', // 'default' | 'exif' | 'user' | 'session'
     storage: false,
     solveTimer: null
   };
@@ -151,6 +152,10 @@
     if (data.settings) {
       dom.estimateFocal.checked = data.settings.estimateFocal !== false;
       if (data.settings.hfov >= 5 && data.settings.hfov <= 150) dom.fovInput.value = round(data.settings.hfov, 1);
+      state.focalSource = 'session';
+      dom.focalHint.textContent = dom.estimateFocal.checked
+        ? `Impostazioni dalla sessione: si parte da ${dom.fovInput.value}° e la focale viene stimata dai punti.`
+        : `Impostazioni dalla sessione: campo visivo fisso a ${dom.fovInput.value}°. Riattiva la stima se non sei sicuro del valore.`;
     }
     points.forEach(syncMarker);
     refreshAll();
@@ -257,10 +262,19 @@
       dom.fovInput.value = round(window.PoseSolver.fovFromFocal(focalPx, width), 1);
       dom.estimateFocal.checked = false;
       dom.focalHint.textContent = `Campo visivo ricavato dall'EXIF (${exif.focal35mm} mm equivalenti). Se la foto è stata ritagliata o zoomata in digitale, riattiva la stima.`;
+      state.focalSource = 'exif';
       notes.push(`${exif.focal35mm} mm eq.`);
     } else if (!keepPoints) {
-      dom.focalHint.textContent =
-        'La foto non dichiara la focale: si parte dal valore indicato e la si stima dai punti. Se conosci l\'obiettivo, inserisci il campo visivo e disattiva la stima.';
+      // il campo visivo ricavato dall'EXIF della foto precedente non vale per questa:
+      // si torna al valore di partenza e alla stima dai punti
+      if (state.focalSource === 'exif' || state.focalSource === 'session') {
+        dom.fovInput.value = DEFAULT_FOV;
+        dom.estimateFocal.checked = true;
+        state.focalSource = 'default';
+      }
+      dom.focalHint.textContent = dom.estimateFocal.checked
+        ? 'La foto non dichiara la focale: si parte dal valore indicato e la si stima dai punti. Se conosci l\'obiettivo, inserisci il campo visivo e disattiva la stima.'
+        : 'La foto non dichiara la focale: viene usato il campo visivo che hai indicato. Riattiva la stima se non sei sicuro del valore.';
     }
     if (exif && exif.gps) {
       notes.push('GPS nei metadati');
@@ -813,7 +827,7 @@
 
   // ------------------------------------------------------- modelli GLB
 
-  function handleModelSubmit(event) {
+  async function handleModelSubmit(event) {
     event.preventDefault();
     const Cesium = window.Cesium;
     const file = dom.modelFile.files && dom.modelFile.files[0];
@@ -822,6 +836,16 @@
     if (!file || !state.viewer) return;
     if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
       setStatus('Inserisci coordinate valide per il modello 3D.', 'error');
+      return;
+    }
+    let check;
+    try {
+      check = window.ModelCheck.inspect(await file.arrayBuffer());
+    } catch (error) {
+      check = { ok: false, reason: 'Impossibile leggere il file.' };
+    }
+    if (!check.ok) {
+      setStatus(`Modello «${file.name}» non importato. ${check.reason}`, 'error');
       return;
     }
     const entry = {
@@ -1355,7 +1379,10 @@
       scheduleSolve();
     };
     dom.estimateFocal.addEventListener('change', settingsChanged);
-    dom.fovInput.addEventListener('change', settingsChanged);
+    dom.fovInput.addEventListener('change', () => {
+      state.focalSource = 'user';
+      settingsChanged();
+    });
     dom.solve.addEventListener('click', () => solve(true));
 
     dom.viewFromCamera.addEventListener('click', () => {
