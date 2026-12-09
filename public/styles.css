@@ -630,6 +630,11 @@ input[type="number"] {
     flex-direction: column;
   }
 
+  /* in colonna la flex-basis di 20rem diventerebbe un'altezza: buco vuoto sotto il titolo */
+  .title-block {
+    flex: 0 0 auto;
+  }
+
   .options-block {
     width: 100%;
   }
@@ -1081,5 +1086,45 @@ main,
 
   input[type="number"] {
     width: 4.5rem;
+  }
+}
+
+/* su telefono la tabella non deve costringere a scorrere di lato per trovare «Rimuovi» */
+@media (max-width: 600px) {
+  header,
+  main {
+    padding-left: 0.75rem;
+    padding-right: 0.75rem;
+  }
+
+  .panel,
+  .data-panel {
+    padding: 0.9rem 0.75rem;
+  }
+
+  #matchesTable th:nth-child(2),
+  #matchesTable td:nth-child(2) {
+    display: none;
+  }
+
+  #matchesTable th,
+  #matchesTable td {
+    padding: 0.45rem 0.3rem;
+    font-size: 0.78rem;
+  }
+
+  #matchesTable .altitude-input {
+    width: 3.6rem;
+  }
+
+  .row-actions button {
+    display: block;
+    width: 100%;
+    padding: 0.3rem 0.45rem;
+    font-size: 0.75rem;
+  }
+
+  .row-actions button + button {
+    margin: 0.35rem 0 0;
   }
 }
